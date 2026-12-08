@@ -143,3 +143,28 @@ test('applies GK coupon with Mulher R$ 10,00 and Homem R$ 15,00 during 24h windo
   );
   assert.equal(gkExpired.valid, false);
 });
+
+test('applies JOTAXJOTA coupon with Mulher R$ 10,00 and Homem R$ 15,00 during 48h window', () => {
+  const jotaAt36hMs = Date.parse('2026-12-10T11:44:00.000Z');
+  const res = computeAuthoritativeOrder(
+    [
+      { id: 'ingresso-mulher', quantity: 1 },
+      { id: 'ingresso-homem', quantity: 1 },
+    ],
+    'jotaxjota',
+    jotaAt36hMs
+  );
+  assert.equal(res.valid, true);
+  assert.equal(res.couponCode, 'JOTAXJOTA');
+  assert.equal(res.discountCents, 1000);
+  assert.equal(res.subtotalCents, 2500);
+  assert.equal(res.serviceFeeCents, 250);
+  assert.equal(res.totalCents, 2750);
+
+  const jotaExpired = computeAuthoritativeOrder(
+    [{ id: 'ingresso-mulher', quantity: 1 }],
+    'JOTAXJOTA',
+    Date.parse('2026-12-10T23:45:00.000Z')
+  );
+  assert.equal(jotaExpired.valid, false);
+});

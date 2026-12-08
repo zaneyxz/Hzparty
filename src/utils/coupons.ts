@@ -1,3 +1,10 @@
+import type { TicketReservation } from '../types/hz';
+import {
+  deduplicateTicketOrders,
+  filterReservationsByPeriod,
+  type PeriodFilter,
+} from './promoters';
+
 export interface DiscountCoupon {
   code: string;
   promoPriceCentsByBatch: Record<string, number>;
@@ -14,10 +21,35 @@ export interface CouponValidationResult {
   remainingMs?: number;
 }
 
+export type CouponStatus = 'ativo' | 'expirado' | 'agendado' | 'historico';
+
+export interface CouponStats {
+  code: string;
+  description: string;
+  status: CouponStatus;
+  validFromIso?: string;
+  validUntilIso?: string;
+  remainingMs: number;
+  mulherPriceCents?: number;
+  homemPriceCents?: number;
+  ordersCount: number;
+  totalTicketsCount: number;
+  /** Ingressos efetivamente pagos (status pago ou validado) utilizando este cupom */
+  paidTicketsCount: number;
+  paidOrdersCount: number;
+  pendingPaymentsCount: number;
+  cancelledPaymentsCount: number;
+  paidDiscountCents: number;
+  paidRevenueCents: number;
+  orders: TicketReservation[];
+}
+
 // Cupom FIMDEANO: Mulher R$ 10,00 e Homem R$ 15,00, válido por 24 horas
 // Janela oficial: 08/12/2026 17:28 (BRT) até 09/12/2026 17:28 (BRT)
 // Cupom GK: mesmos descontos (Mulher R$ 10,00 e Homem R$ 15,00), válido por 24 horas
 // Janela oficial: 08/12/2026 20:29 (BRT) até 09/12/2026 20:29 (BRT)
+// Cupom JOTAXJOTA: mesmos descontos (Mulher R$ 10,00 e Homem R$ 15,00), válido por 48 horas
+// Janela oficial: 08/12/2026 20:44 (BRT) até 10/12/2026 20:44 (BRT)
 export const ACTIVE_DISCOUNT_COUPONS: DiscountCoupon[] = [
   {
     code: 'FIMDEANO',
@@ -38,6 +70,16 @@ export const ACTIVE_DISCOUNT_COUPONS: DiscountCoupon[] = [
     validFromIso: '2026-12-08T23:29:00.000Z',
     validUntilIso: '2026-12-09T23:29:00.000Z',
     description: 'Mulher R$ 10,00 e Homem R$ 15,00 (válido por 24 horas)',
+  },
+  {
+    code: 'JOTAXJOTA',
+    promoPriceCentsByBatch: {
+      'ingresso-mulher': 1000,
+      'ingresso-homem': 1500,
+    },
+    validFromIso: '2026-12-08T23:44:00.000Z',
+    validUntilIso: '2026-12-10T23:44:00.000Z',
+    description: 'Mulher R$ 10,00 e Homem R$ 15,00 (válido por 48 horas)',
   },
 ];
 
@@ -123,10 +165,14 @@ export function validateDiscountCoupon(
   }
 
   if (nowMs > validUntilMs) {
+    const durationHours = Math.max(
+      1,
+      Math.round((validUntilMs - validFromMs) / 3600000)
+    );
     return {
       valid: false,
       reason: 'expired',
-      message: `O cupom ${coupon.code} expirou (prazo de 24 horas encerrado).`,
+      message: `O cupom ${coupon.code} expirou (prazo de ${durationHours} horas encerrado).`,
     };
   }
 
@@ -158,3 +204,141 @@ export function formatCouponRemaining(remainingMs: number): string {
   }
   return `${hours}h ${String(minutes).padStart(2, '0')}min restantes`;
 }
+
+/**
+ * Computes persistent coupon usage & paid-ticket stats from Firestore reservations.
+ * Only effectively paid orders (status === 'pago' || status === 'validado') count
+ * toward paidTicketsCount, paidOrdersCount, paidDiscountCents, and paidRevenueCents.
+ * Preserves historical coupons found in Firestore even if no longer active.
+ */
+export function computeCouponStats(
+  coupons: DiscountCoupon[] = ACTIVE_DISCOUNT_COUPONS,
+  reservations: TicketReservation[] = [],
+  periodFilter: PeriodFilter = { preset: 'todos' },
+  now: Date = new Date()
+): CouponStats[] {
+  const nowMs = now.getTime();
+  const uniqueOrders = deduplicateTicketOrders(reservations);
+  const periodOrders = filterReservationsByPeriod(uniqueOrders, periodFilter, now);
+
+  const buckets = new Map<
+    string,
+    {
+      coupon: DiscountCoupon | null;
+      code: string;
+      orders: TicketReservation[];
+    }
+  >();
+
+  for (const coupon of coupons) {
+    const code = normalizeCouponCode(coupon.code);
+    if (!code) continue;
+    buckets.set(code, {
+      coupon,
+      code,
+      orders: [],
+    });
+  }
+
+  for (const order of periodOrders) {
+    const rawCode = order.couponCode ? normalizeCouponCode(order.couponCode) : '';
+    if (!rawCode) continue;
+
+    if (!buckets.has(rawCode)) {
+      buckets.set(rawCode, {
+        coupon: null,
+        code: rawCode,
+        orders: [],
+      });
+    }
+    buckets.get(rawCode)!.orders.push(order);
+  }
+
+  const stats: CouponStats[] = Array.from(buckets.values()).map((bucket) => {
+    let totalTicketsCount = 0;
+    let paidTicketsCount = 0;
+    let paidOrdersCount = 0;
+    let pendingPaymentsCount = 0;
+    let cancelledPaymentsCount = 0;
+    let paidDiscountCents = 0;
+    let paidRevenueCents = 0;
+
+    for (const order of bucket.orders) {
+      totalTicketsCount += order.quantity;
+      if (order.status === 'pago' || order.status === 'validado') {
+        paidTicketsCount += order.quantity;
+        paidOrdersCount += 1;
+        paidDiscountCents += order.discountCents ?? 0;
+        paidRevenueCents += order.totalCents;
+      } else if (order.status === 'cancelado') {
+        cancelledPaymentsCount += 1;
+      } else {
+        pendingPaymentsCount += 1;
+      }
+    }
+
+    let status: CouponStatus = 'historico';
+    let remainingMs = 0;
+    if (bucket.coupon) {
+      const fromMs = Date.parse(bucket.coupon.validFromIso);
+      const untilMs = Date.parse(bucket.coupon.validUntilIso);
+      if (Number.isFinite(fromMs) && Number.isFinite(untilMs)) {
+        if (nowMs < fromMs) {
+          status = 'agendado';
+        } else if (nowMs > untilMs) {
+          status = 'expirado';
+        } else {
+          status = 'ativo';
+          remainingMs = Math.max(0, untilMs - nowMs);
+        }
+      }
+    }
+
+    const sortedOrders = [...bucket.orders].sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+
+    return {
+      code: bucket.code,
+      description:
+        bucket.coupon?.description ?? 'Cupom histórico salvo nos pedidos',
+      status,
+      validFromIso: bucket.coupon?.validFromIso,
+      validUntilIso: bucket.coupon?.validUntilIso,
+      remainingMs,
+      mulherPriceCents: bucket.coupon?.promoPriceCentsByBatch['ingresso-mulher'],
+      homemPriceCents: bucket.coupon?.promoPriceCentsByBatch['ingresso-homem'],
+      ordersCount: sortedOrders.length,
+      totalTicketsCount,
+      paidTicketsCount,
+      paidOrdersCount,
+      pendingPaymentsCount,
+      cancelledPaymentsCount,
+      paidDiscountCents,
+      paidRevenueCents,
+      orders: sortedOrders,
+    };
+  });
+
+  const statusOrder: Record<CouponStatus, number> = {
+    ativo: 0,
+    agendado: 1,
+    expirado: 2,
+    historico: 3,
+  };
+
+  stats.sort((a, b) => {
+    const statusDiff = statusOrder[a.status] - statusOrder[b.status];
+    if (statusDiff !== 0) return statusDiff;
+    if (b.paidTicketsCount !== a.paidTicketsCount) {
+      return b.paidTicketsCount - a.paidTicketsCount;
+    }
+    const bEnd = b.validUntilIso ? Date.parse(b.validUntilIso) : 0;
+    const aEnd = a.validUntilIso ? Date.parse(a.validUntilIso) : 0;
+    if (bEnd !== aEnd) return bEnd - aEnd;
+    return a.code.localeCompare(b.code, 'pt-BR');
+  });
+
+  return stats;
+}
+

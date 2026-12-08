@@ -12,6 +12,7 @@ import {
   ScanLine,
   Search,
   ShieldAlert,
+  Tag,
   Ticket,
   Trash2,
   Trophy,
@@ -28,6 +29,7 @@ import { checkMercadoPagoPaymentStatus } from '../services/paymentsApi';
 import { formatBRL } from '../utils/ticketing';
 import { mapMercadoPagoRawStatusToTicketStatus } from '../utils/promoters';
 import type { TicketScanResult } from '../utils/qrScanner';
+import { CouponsPanel } from './CouponsPanel';
 import { PromotersPanel } from './PromotersPanel';
 import { TicketScannerPanel } from './TicketScannerPanel';
 
@@ -84,6 +86,7 @@ type AdminTab =
   | 'visao-geral'
   | 'scanner'
   | 'promoters'
+  | 'cupons'
   | 'eventos'
   | 'compradores'
   | 'pre-lista';
@@ -165,7 +168,8 @@ export function AdminPage({
         r.ticketCode.toLowerCase().includes(q) ||
         r.whatsapp.includes(q) ||
         (r.promoterCode?.toLowerCase().includes(q) ?? false) ||
-        (r.promoterName?.toLowerCase().includes(q) ?? false)
+        (r.promoterName?.toLowerCase().includes(q) ?? false) ||
+        (r.couponCode?.toLowerCase().includes(q) ?? false)
     );
   }, [reservations, buyerSearch]);
 
@@ -382,6 +386,7 @@ export function AdminPage({
     { id: 'visao-geral', label: 'Visão Geral', icon: LayoutDashboard },
     { id: 'scanner', label: 'Scanner de Ingressos', icon: ScanLine },
     { id: 'promoters', label: 'Promoters', icon: Trophy },
+    { id: 'cupons', label: 'Cupons', icon: Tag },
     { id: 'eventos', label: 'Eventos', icon: CalendarPlus },
     { id: 'compradores', label: 'Compradores', icon: Ticket },
     { id: 'pre-lista', label: 'Lista', icon: ClipboardList },
@@ -835,7 +840,12 @@ export function AdminPage({
                         </p>
                       </td>
                       <td className="px-4 py-3 text-xs text-[#D1D5DB]">
-                        {buyer.tierName}
+                        <p>{buyer.tierName}</p>
+                        {buyer.couponCode && (
+                          <p className="mt-0.5 font-mono text-[11px] font-semibold text-emerald-400">
+                            Cupom: {buyer.couponCode}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         {buyer.promoterCode ? (
@@ -1035,6 +1045,14 @@ export function AdminPage({
           onUpdatePromoter={onUpdatePromoter}
           onTogglePromoterActive={onTogglePromoterActive}
           onDeletePromoter={onDeletePromoter}
+          onSyncPendingPayments={onSyncPendingPayments}
+        />
+      )}
+
+      {/* Controle de Cupons de Desconto */}
+      {activeTab === 'cupons' && (
+        <CouponsPanel
+          reservations={reservations}
           onSyncPendingPayments={onSyncPendingPayments}
         />
       )}
