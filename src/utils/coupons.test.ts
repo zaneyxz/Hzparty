@@ -51,6 +51,25 @@ test('rejects unknown coupon codes and rejects FIMDEANO after 24 hours expire', 
   assert.equal(expired.reason, 'expired');
 });
 
+test('validates GK coupon with 24-hour window and identical Mulher R$ 10 / Homem R$ 15 pricing', () => {
+  const gk = ACTIVE_DISCOUNT_COUPONS.find((c) => c.code === 'GK');
+  assert.ok(gk);
+  const gkStart = Date.parse(gk.validFromIso);
+  const gkEnd = Date.parse(gk.validUntilIso);
+  assert.equal(gkEnd - gkStart, 24 * 60 * 60 * 1000);
+  assert.equal(normalizeCouponCode(' gk '), 'GK');
+
+  const active = validateDiscountCoupon('gk', gkStart + 60_000);
+  assert.equal(active.valid, true);
+  assert.equal(active.coupon?.code, 'GK');
+  assert.equal(getCouponUnitPriceCents(active.coupon!, 'ingresso-mulher', 1500), 1000);
+  assert.equal(getCouponUnitPriceCents(active.coupon!, 'ingresso-homem', 2000), 1500);
+
+  const expired = validateDiscountCoupon('GK', gkEnd + 1000);
+  assert.equal(expired.valid, false);
+  assert.equal(expired.reason, 'expired');
+});
+
 test('formats remaining validity window cleanly', () => {
   assert.equal(formatCouponRemaining(23 * 3600_000 + 15 * 60_000), '23h 15min restantes');
   assert.equal(formatCouponRemaining(45 * 60_000), '45min restantes');

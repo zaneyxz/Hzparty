@@ -16,6 +16,8 @@ export interface CouponValidationResult {
 
 // Cupom FIMDEANO: Mulher R$ 10,00 e Homem R$ 15,00, válido por 24 horas
 // Janela oficial: 08/12/2026 17:28 (BRT) até 09/12/2026 17:28 (BRT)
+// Cupom GK: mesmos descontos (Mulher R$ 10,00 e Homem R$ 15,00), válido por 24 horas
+// Janela oficial: 08/12/2026 20:29 (BRT) até 09/12/2026 20:29 (BRT)
 export const ACTIVE_DISCOUNT_COUPONS: DiscountCoupon[] = [
   {
     code: 'FIMDEANO',
@@ -25,6 +27,16 @@ export const ACTIVE_DISCOUNT_COUPONS: DiscountCoupon[] = [
     },
     validFromIso: '2026-12-08T20:28:00.000Z',
     validUntilIso: '2026-12-09T20:28:00.000Z',
+    description: 'Mulher R$ 10,00 e Homem R$ 15,00 (válido por 24 horas)',
+  },
+  {
+    code: 'GK',
+    promoPriceCentsByBatch: {
+      'ingresso-mulher': 1000,
+      'ingresso-homem': 1500,
+    },
+    validFromIso: '2026-12-08T23:29:00.000Z',
+    validUntilIso: '2026-12-09T23:29:00.000Z',
     description: 'Mulher R$ 10,00 e Homem R$ 15,00 (válido por 24 horas)',
   },
 ];

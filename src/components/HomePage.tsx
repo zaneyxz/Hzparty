@@ -109,11 +109,11 @@ export function HomePage({ events, onNavigate }: HomePageProps) {
               )}
 
               {/* Primary + Secondary CTAs */}
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => onNavigate('ingressos')}
-                  className="hz-crimson-button inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-md px-7 py-3 text-sm font-bold tracking-[0.08em] text-white uppercase whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  className="hz-crimson-button inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-md px-5 py-3 text-sm font-bold tracking-[0.08em] text-white uppercase whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 >
                   <Ticket className="h-4 w-4" aria-hidden="true" />
                   Comprar Ingresso
@@ -122,10 +122,23 @@ export function HomePage({ events, onNavigate }: HomePageProps) {
                 <button
                   type="button"
                   onClick={() => onNavigate('pre-lista')}
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-white/20 bg-[#0D0D11] px-7 py-3 text-sm font-bold tracking-[0.08em] text-white uppercase transition-colors hover:border-[#E11D38]/70 hover:bg-[#14141B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E11D38]"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-white/20 bg-[#0D0D11] px-5 py-3 text-sm font-bold tracking-[0.08em] text-white uppercase transition-colors hover:border-[#E11D38]/70 hover:bg-[#14141B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E11D38]"
                 >
                   Adicionar Nome na Lista
                   <ArrowRight className="h-4 w-4 text-[#E11D38]" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('grupos-whatsapp')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-emerald-500/45 bg-emerald-500/12 px-5 py-3 text-sm font-bold tracking-[0.08em] text-emerald-300 uppercase transition-colors hover:border-emerald-400 hover:bg-emerald-500/20 hover:text-white whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 sm:col-start-2"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0 text-[#25D366]" aria-hidden="true" />
+                  Grupos no WhatsApp
                 </button>
               </div>
             </div>
@@ -236,7 +249,11 @@ export function HomePage({ events, onNavigate }: HomePageProps) {
       </section>
 
       {/* Party WhatsApp Groups */}
-      <section aria-labelledby="grupos-festa-heading" className="bg-[#050507] py-14 sm:py-16">
+      <section
+        id="grupos-whatsapp"
+        aria-labelledby="grupos-festa-heading"
+        className="scroll-mt-20 bg-[#050507] py-14 sm:py-16"
+      >
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>

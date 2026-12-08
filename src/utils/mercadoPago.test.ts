@@ -118,3 +118,28 @@ test('applies FIMDEANO promo pricing (Mulher R$ 10,00 and Homem R$ 15,00) during
   );
   assert.equal(expiredRes.valid, false);
 });
+
+test('applies GK coupon with Mulher R$ 10,00 and Homem R$ 15,00 during 24h window', () => {
+  const gkActiveMs = Date.parse('2026-12-08T23:35:00.000Z');
+  const res = computeAuthoritativeOrder(
+    [
+      { id: 'ingresso-mulher', quantity: 1 },
+      { id: 'ingresso-homem', quantity: 1 },
+    ],
+    'gk',
+    gkActiveMs
+  );
+  assert.equal(res.valid, true);
+  assert.equal(res.couponCode, 'GK');
+  assert.equal(res.discountCents, 1000);
+  assert.equal(res.subtotalCents, 2500);
+  assert.equal(res.serviceFeeCents, 250);
+  assert.equal(res.totalCents, 2750);
+
+  const gkExpired = computeAuthoritativeOrder(
+    [{ id: 'ingresso-mulher', quantity: 1 }],
+    'GK',
+    Date.parse('2026-12-09T23:35:00.000Z')
+  );
+  assert.equal(gkExpired.valid, false);
+});
