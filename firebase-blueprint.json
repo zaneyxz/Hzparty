@@ -260,6 +260,16 @@
           "pattern": "^[A-Z0-9]{2,24}$",
           "maxLength": 24,
           "description": "Código exclusivo do promoter (sem desconto)"
+        },
+        "couponCode": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{2,24}$",
+          "maxLength": 24,
+          "description": "Código do cupom promocional aplicado no checkout (opcional)"
+        },
+        "discountCents": {
+          "type": "number",
+          "description": "Valor do desconto aplicado pelo cupom em centavos (opcional)"
         }
       },
       "required": [

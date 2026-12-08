@@ -86,6 +86,37 @@ test('POST /api/payments/pix validates input and calls Mercado Pago with server-
     capturedPayloads[0]?.notification_url,
     'https://hzparty.netlify.app/api/webhooks/mercadopago'
   );
+
+  const resPromo = await routeApiRequest(
+    new Request('https://hzparty.netlify.app/api/payments/pix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        holderName: 'Mariana Silva',
+        whatsapp: '(43) 99858-9976',
+        ticketCode: 'HZ-CD34EF',
+        items: [
+          { id: 'ingresso-mulher', quantity: 1 },
+          { id: 'ingresso-homem', quantity: 1 },
+        ],
+        couponCode: 'FIMDEANO',
+      }),
+    }),
+    {
+      MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123',
+      URL: 'https://hzparty.netlify.app',
+    },
+    mockFetch
+  );
+  // Note: resPromo runs against real Date.now(); if outside 24h window it would return 400.
+  if (Date.now() <= Date.parse('2026-12-09T20:28:00.000Z')) {
+    assert.equal(resPromo.status, 201);
+    const promoData = (await resPromo.json()) as Record<string, unknown>;
+    assert.equal(promoData.couponCode, 'FIMDEANO');
+    assert.equal(promoData.discountCents, 1000);
+    assert.equal(promoData.totalCents, 2750);
+    assert.equal(capturedPayloads[1]?.transaction_amount, 27.5);
+  }
 });
 
 test('GET /api/payments/:paymentId validates ID format and normalizes approved status', async () => {

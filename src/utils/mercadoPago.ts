@@ -1,3 +1,8 @@
+import {
+  calculateCouponDiscountCents,
+  validateDiscountCoupon,
+} from './coupons.ts';
+
 export interface RequestedTicketItem {
   id: string;
   quantity: number;
@@ -16,6 +21,9 @@ export interface AuthoritativeOrderResult {
   error?: string;
   lines: AuthoritativeOrderLine[];
   totalQuantity: number;
+  originalSubtotalCents: number;
+  discountCents: number;
+  couponCode?: string;
   subtotalCents: number;
   serviceFeeCents: number;
   totalCents: number;
@@ -39,35 +47,32 @@ const AUTHORITATIVE_CATALOG: Record<
 };
 
 export function computeAuthoritativeOrder(
-  items: RequestedTicketItem[]
+  items: RequestedTicketItem[],
+  couponCode?: string,
+  nowMs: number = Date.now()
 ): AuthoritativeOrderResult {
+  const emptyFail = (error: string): AuthoritativeOrderResult => ({
+    valid: false,
+    error,
+    lines: [],
+    totalQuantity: 0,
+    originalSubtotalCents: 0,
+    discountCents: 0,
+    subtotalCents: 0,
+    serviceFeeCents: 0,
+    totalCents: 0,
+    tierSummary: '',
+  });
+
   if (!Array.isArray(items) || items.length === 0) {
-    return {
-      valid: false,
-      error: 'Selecione ao menos 1 ingresso válido.',
-      lines: [],
-      totalQuantity: 0,
-      subtotalCents: 0,
-      serviceFeeCents: 0,
-      totalCents: 0,
-      tierSummary: '',
-    };
+    return emptyFail('Selecione ao menos 1 ingresso válido.');
   }
 
   const aggregated = new Map<string, number>();
   for (const item of items) {
     const spec = AUTHORITATIVE_CATALOG[item.id];
     if (!spec) {
-      return {
-        valid: false,
-        error: `Tipo de ingresso desconhecido: ${item.id}`,
-        lines: [],
-        totalQuantity: 0,
-        subtotalCents: 0,
-        serviceFeeCents: 0,
-        totalCents: 0,
-        tierSummary: '',
-      };
+      return emptyFail(`Tipo de ingresso desconhecido: ${item.id}`);
     }
     const qty = Math.floor(Number(item.quantity) || 0);
     if (qty <= 0) continue;
@@ -77,7 +82,7 @@ export function computeAuthoritativeOrder(
 
   const lines: AuthoritativeOrderLine[] = [];
   let totalQuantity = 0;
-  let subtotalCents = 0;
+  let originalSubtotalCents = 0;
 
   for (const [id, qty] of aggregated.entries()) {
     const spec = AUTHORITATIVE_CATALOG[id];
@@ -90,30 +95,40 @@ export function computeAuthoritativeOrder(
       lineTotalCents,
     });
     totalQuantity += qty;
-    subtotalCents += lineTotalCents;
+    originalSubtotalCents += lineTotalCents;
   }
 
   if (totalQuantity <= 0 || totalQuantity > 12) {
-    return {
-      valid: false,
-      error: 'Quantidade de ingressos fora do limite permitido (1 a 12).',
-      lines: [],
-      totalQuantity: 0,
-      subtotalCents: 0,
-      serviceFeeCents: 0,
-      totalCents: 0,
-      tierSummary: '',
-    };
+    return emptyFail('Quantidade de ingressos fora do limite permitido (1 a 12).');
   }
 
+  let discountCents = 0;
+  let appliedCouponCode: string | undefined;
+
+  if (typeof couponCode === 'string' && couponCode.trim().length > 0) {
+    const check = validateDiscountCoupon(couponCode, nowMs);
+    if (!check.valid || !check.coupon) {
+      return emptyFail(check.message || 'Cupom inválido ou expirado.');
+    }
+    discountCents = calculateCouponDiscountCents(check.coupon, lines);
+    appliedCouponCode = check.coupon.code;
+  }
+
+  const subtotalCents = Math.max(0, originalSubtotalCents - discountCents);
   const serviceFeeCents = Math.round(subtotalCents * 0.1);
   const totalCents = subtotalCents + serviceFeeCents;
-  const tierSummary = lines.map((l) => `${l.quantity}x ${l.name}`).join(' + ');
+  const baseSummary = lines.map((l) => `${l.quantity}x ${l.name}`).join(' + ');
+  const tierSummary = appliedCouponCode
+    ? `${baseSummary} · Cupom ${appliedCouponCode}`
+    : baseSummary;
 
   return {
     valid: true,
     lines,
     totalQuantity,
+    originalSubtotalCents,
+    discountCents,
+    couponCode: appliedCouponCode,
     subtotalCents,
     serviceFeeCents,
     totalCents,

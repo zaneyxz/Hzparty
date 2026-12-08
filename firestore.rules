@@ -134,7 +134,8 @@ service cloud.firestore {
           'ticketCode', 'displayName', 'eventTitle', 'eventDate', 'eventTime',
           'venue', 'tierName', 'quantity', 'totalCents', 'mpPaymentId', 'status',
           'createdAt', 'updatedAt', 'validatedAtLabel',
-          'promoterId', 'promoterName', 'promoterCode'
+          'promoterId', 'promoterName', 'promoterCode',
+          'couponCode', 'discountCents'
         ]) &&
         isValidTicketCode(data.ticketCode) &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
@@ -152,7 +153,9 @@ service cloud.firestore {
         (!('validatedAtLabel' in data) || (data.validatedAtLabel is string && data.validatedAtLabel.size() <= 40)) &&
         (!('promoterId' in data) || (isValidId(data.promoterId) && data.promoterId.size() <= 64 && 'promoterName' in data && 'promoterCode' in data)) &&
         (!('promoterName' in data) || (data.promoterName is string && data.promoterName.size() >= 2 && data.promoterName.size() <= 80 && 'promoterId' in data && 'promoterCode' in data)) &&
-        (!('promoterCode' in data) || (isValidPromoterCode(data.promoterCode) && 'promoterId' in data && 'promoterName' in data));
+        (!('promoterCode' in data) || (isValidPromoterCode(data.promoterCode) && 'promoterId' in data && 'promoterName' in data)) &&
+        (!('couponCode' in data) || (isValidPromoterCode(data.couponCode) && 'discountCents' in data)) &&
+        (!('discountCents' in data) || (data.discountCents is int && data.discountCents >= 0 && data.discountCents <= 50000 && 'couponCode' in data));
     }
 
     function isValidTicketContact(data) {
@@ -231,7 +234,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidTicketCode(ticketId) &&
         isValidTicketPass(incoming()) &&
-        incoming().totalCents >= 1500 &&
+        incoming().totalCents >= 1100 &&
         incoming().ticketCode == ticketId &&
         incoming().status == 'aguardando-pagamento' &&
         incoming().createdAt == request.time &&

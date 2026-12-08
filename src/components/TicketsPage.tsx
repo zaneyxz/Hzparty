@@ -9,7 +9,9 @@ import {
   QrCode,
   RefreshCw,
   ShieldAlert,
+  Tag,
   Ticket,
+  X,
 } from 'lucide-react';
 import type {
   EventEdition,
@@ -19,6 +21,11 @@ import type {
   TicketBatch,
   TicketReservation,
 } from '../types/hz';
+import {
+  getCouponUnitPriceCents,
+  normalizeCouponCode,
+  validateDiscountCoupon,
+} from '../utils/coupons';
 import {
   calculateOrderSummary,
   formatBRL,
@@ -55,6 +62,10 @@ export function TicketsPage({
   const [holderName, setHolderName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [selectedPromoterId, setSelectedPromoterId] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [formError, setFormError] = useState<string | null>(null);
   const [mpConfigured, setMpConfigured] = useState<boolean | null>(null);
   const [mpApiUnreachable, setMpApiUnreachable] = useState(false);
@@ -65,6 +76,13 @@ export function TicketsPage({
     payment: PixPaymentCreationResult;
   } | null>(null);
   const [copiedPix, setCopiedPix] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -129,10 +147,41 @@ export function TicketsPage({
     [activePromoters, selectedPromoterId]
   );
 
-  const summary = useMemo(
-    () => calculateOrderSummary(batches, quantities),
-    [batches, quantities]
+  const appliedCouponCheck = useMemo(
+    () =>
+      appliedCouponCode
+        ? validateDiscountCoupon(appliedCouponCode, nowMs)
+        : null,
+    [appliedCouponCode, nowMs]
   );
+
+  const summary = useMemo(
+    () =>
+      calculateOrderSummary(batches, quantities, {
+        couponCode: appliedCouponCode ?? undefined,
+        nowMs,
+      }),
+    [batches, quantities, appliedCouponCode, nowMs]
+  );
+
+  const handleApplyCoupon = () => {
+    const normalized = normalizeCouponCode(couponInput);
+    const check = validateDiscountCoupon(normalized, Date.now());
+    if (!check.valid || !check.coupon) {
+      setCouponError(check.message ?? 'Cupom inválido ou expirado.');
+      return;
+    }
+    setAppliedCouponCode(check.coupon.code);
+    setCouponInput(check.coupon.code);
+    setCouponError(null);
+    setNowMs(Date.now());
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCouponCode(null);
+    setCouponInput('');
+    setCouponError(null);
+  };
 
   const adjustQuantity = (batch: TicketBatch, delta: number) => {
     setQuantities((prev) => {
@@ -170,11 +219,17 @@ export function TicketsPage({
         quantity: line.quantity,
       }));
 
+      const activeCouponForOrder =
+        appliedCouponCode && validateDiscountCoupon(appliedCouponCode, Date.now()).valid
+          ? appliedCouponCode
+          : undefined;
+
       const payment = await createMercadoPagoPix({
         holderName: cleanName,
         whatsapp,
         ticketCode,
         items,
+        couponCode: activeCouponForOrder,
       });
 
       const reservation = await saveTicketOrder({
@@ -193,6 +248,8 @@ export function TicketsPage({
               code: selectedPromoter.code,
             }
           : null,
+        couponCode: payment.couponCode,
+        discountCents: payment.discountCents,
       });
 
       onCreateReservation(reservation);
@@ -348,6 +405,15 @@ export function TicketsPage({
             <div className="mt-6 divide-y divide-white/10">
               {batches.map((batch) => {
                 const qty = quantities[batch.id] ?? 0;
+                const effectiveUnitCents =
+                  appliedCouponCheck?.valid && appliedCouponCheck.coupon
+                    ? getCouponUnitPriceCents(
+                        appliedCouponCheck.coupon,
+                        batch.id,
+                        batch.priceCents
+                      )
+                    : batch.priceCents;
+                const hasPromoPrice = effectiveUnitCents < batch.priceCents;
                 return (
                   <div
                     key={batch.id}
@@ -363,9 +429,21 @@ export function TicketsPage({
                     </div>
 
                     <div className="flex items-center justify-between gap-6 sm:justify-end">
-                      <p className="font-mono text-2xl font-bold text-white tabular-nums">
-                        {formatBRL(batch.priceCents)}
-                      </p>
+                      <div className="text-right">
+                        {hasPromoPrice && (
+                          <p className="font-mono text-xs text-[#6B7280] line-through tabular-nums">
+                            {formatBRL(batch.priceCents)}
+                          </p>
+                        )}
+                        <p
+                          data-testid={`price-${batch.id}`}
+                          className={`font-mono text-2xl font-bold tabular-nums ${
+                            hasPromoPrice ? 'text-emerald-400' : 'text-white'
+                          }`}
+                        >
+                          {formatBRL(effectiveUnitCents)}
+                        </p>
+                      </div>
 
                       <div className="flex items-center gap-2">
                         <button
@@ -456,10 +534,25 @@ export function TicketsPage({
 
                 <div className="flex items-center justify-between pt-2 text-xs text-[#9CA3AF]">
                   <span>Subtotal</span>
-                  <span className="font-mono tabular-nums">
-                    {formatBRL(summary.subtotalCents)}
+                  <span
+                    className={`font-mono tabular-nums ${
+                      summary.discountCents > 0 ? 'line-through text-[#6B7280]' : ''
+                    }`}
+                  >
+                    {formatBRL(summary.originalSubtotalCents)}
                   </span>
                 </div>
+                {summary.discountCents > 0 && summary.couponCode && (
+                  <div
+                    data-testid="order-discount-row"
+                    className="flex items-center justify-between text-xs font-semibold text-emerald-400"
+                  >
+                    <span>Desconto ({summary.couponCode})</span>
+                    <span className="font-mono tabular-nums">
+                      − {formatBRL(summary.discountCents)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
                   <span>Taxa de plataforma (10%)</span>
                   <span className="font-mono tabular-nums">
@@ -513,6 +606,68 @@ export function TicketsPage({
                     placeholder="(11) 99999-9999"
                     className="mt-1.5 block min-h-[44px] w-full rounded-md border border-white/15 bg-[#050507] px-3.5 py-2 font-mono text-sm text-white placeholder:text-[#6B7280] focus:border-[#E11D38] focus:outline-none"
                   />
+                </div>
+
+                {/* Discount Coupon Input */}
+                <div className="rounded-lg border border-white/10 bg-[#07070B] p-3.5">
+                  <label
+                    htmlFor="ticket-coupon"
+                    className="flex items-center gap-1.5 text-xs font-semibold tracking-[0.06em] text-white"
+                  >
+                    <Tag className="h-3.5 w-3.5 text-[#E11D38]" aria-hidden="true" />
+                    Cupom de desconto
+                  </label>
+
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      id="ticket-coupon"
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value.toUpperCase());
+                        if (couponError) setCouponError(null);
+                      }}
+                      disabled={Boolean(appliedCouponCheck?.valid)}
+                      placeholder="Cupom de desconto"
+                      className="min-h-[44px] min-w-0 flex-1 rounded-md border border-white/15 bg-[#050507] px-3.5 py-2 font-mono text-sm text-white uppercase placeholder:normal-case placeholder:text-[#6B7280] focus:border-[#E11D38] focus:outline-none disabled:opacity-75"
+                    />
+                    {appliedCouponCheck?.valid ? (
+                      <button
+                        type="button"
+                        onClick={handleRemoveCoupon}
+                        aria-label="Remover cupom"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-white/15 bg-[#121218] px-3.5 py-2 text-xs font-semibold text-[#D1D5DB] uppercase transition-colors hover:border-[#E11D38] hover:text-white shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        Remover
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleApplyCoupon}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#E11D38]/60 bg-[#E11D38]/15 px-4 py-2 text-xs font-bold tracking-wider text-white uppercase transition-colors hover:bg-[#E11D38] shrink-0"
+                      >
+                        Aplicar
+                      </button>
+                    )}
+                  </div>
+
+                  {couponError ? (
+                    <p role="alert" className="mt-1.5 text-[11px] font-medium text-[#FDA4AF]">
+                      {couponError}
+                    </p>
+                  ) : appliedCouponCheck?.valid && appliedCouponCheck.coupon ? (
+                    <p
+                      data-testid="coupon-applied-info"
+                      className="mt-1.5 text-[11px] font-medium text-emerald-400"
+                    >
+                      Cupom {appliedCouponCheck.coupon.code} aplicado · Mulher R$ 10,00 · Homem R$ 15,00.
+                    </p>
+                  ) : appliedCouponCode && appliedCouponCheck && !appliedCouponCheck.valid ? (
+                    <p role="alert" className="mt-1.5 text-[11px] font-medium text-[#FDA4AF]">
+                      {appliedCouponCheck.message}
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Optional Promoter Identification Selector (Zero Discount) */}
@@ -628,6 +783,12 @@ export function TicketsPage({
                       <span className="font-bold text-white">
                         {pixCheckout.reservation.promoterName} ({pixCheckout.reservation.promoterCode})
                       </span>
+                    </p>
+                  )}
+                  {pixCheckout.reservation.couponCode && (
+                    <p className="mt-0.5 font-mono text-[11px] text-emerald-400">
+                      Cupom aplicado: {pixCheckout.reservation.couponCode} (−{' '}
+                      {formatBRL(pixCheckout.reservation.discountCents ?? 0)})
                     </p>
                   )}
                   <p className="mt-1 font-mono text-lg font-bold text-[#E11D38] tabular-nums">

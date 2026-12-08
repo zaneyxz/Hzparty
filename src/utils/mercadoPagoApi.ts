@@ -90,7 +90,8 @@ export function handlePaymentsConfig(env: ApiEnv): ApiJsonResult {
 export async function handleCreatePixPayment(
   body: unknown,
   env: ApiEnv,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  nowMs: number = Date.now()
 ): Promise<ApiJsonResult> {
   const accessToken = getMpAccessToken(env);
   if (!accessToken) {
@@ -131,7 +132,9 @@ export async function handleCreatePixPayment(
   const items = Array.isArray(payload.items)
     ? (payload.items as RequestedTicketItem[])
     : [];
-  const order = computeAuthoritativeOrder(items);
+  const couponCode =
+    typeof payload.couponCode === 'string' ? payload.couponCode.trim() : undefined;
+  const order = computeAuthoritativeOrder(items, couponCode, nowMs);
   if (!order.valid) {
     return {
       status: 400,
@@ -206,6 +209,8 @@ export async function handleCreatePixPayment(
         totalCents: order.totalCents,
         tierSummary: order.tierSummary,
         totalQuantity: order.totalQuantity,
+        couponCode: order.couponCode,
+        discountCents: order.discountCents,
       },
     };
   } catch (error) {

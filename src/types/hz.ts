@@ -102,6 +102,8 @@ export interface TicketReservation {
   promoterId?: string;
   promoterName?: string;
   promoterCode?: string;
+  couponCode?: string;
+  discountCents?: number;
 }
 
 export interface PixPaymentCreationResult {
@@ -115,4 +117,6 @@ export interface PixPaymentCreationResult {
   totalCents: number;
   tierSummary: string;
   totalQuantity: number;
+  couponCode?: string;
+  discountCents?: number;
 }

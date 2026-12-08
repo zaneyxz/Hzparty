@@ -73,6 +73,29 @@ test('calculates 15 Mulher + 20 Homem ticket combination accurately', () => {
   assert.equal(summary.subtotalCents, 3500);
   assert.equal(summary.serviceFeeCents, 350);
   assert.equal(summary.totalCents, 3850);
+
+  const activeMs = Date.parse('2026-12-08T21:00:00.000Z');
+  const mulherPromo = calculateOrderSummary(
+    genderBatches,
+    { 'ingresso-mulher': 1 },
+    { couponCode: 'FIMDEANO', nowMs: activeMs }
+  );
+  assert.equal(mulherPromo.originalSubtotalCents, 1500);
+  assert.equal(mulherPromo.discountCents, 500);
+  assert.equal(mulherPromo.subtotalCents, 1000);
+  assert.equal(mulherPromo.serviceFeeCents, 100);
+  assert.equal(mulherPromo.totalCents, 1100);
+
+  const homemPromo = calculateOrderSummary(
+    genderBatches,
+    { 'ingresso-homem': 1 },
+    { couponCode: 'FIMDEANO', nowMs: activeMs }
+  );
+  assert.equal(homemPromo.originalSubtotalCents, 2000);
+  assert.equal(homemPromo.discountCents, 500);
+  assert.equal(homemPromo.subtotalCents, 1500);
+  assert.equal(homemPromo.serviceFeeCents, 150);
+  assert.equal(homemPromo.totalCents, 1650);
 });
 
 test('clamps ticket quantity to batch maxPerOrder', () => {

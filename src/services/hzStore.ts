@@ -281,6 +281,8 @@ export async function saveTicketOrder(input: {
     name: string;
     code: string;
   } | null;
+  couponCode?: string;
+  discountCents?: number;
 }): Promise<TicketReservation> {
   const { displayName } = splitFullName(input.holderName);
   const holderName = input.holderName.trim().slice(0, 120);
@@ -324,6 +326,18 @@ export async function saveTicketOrder(input: {
     }
   }
 
+  let savedCouponCode: string | undefined;
+  let savedDiscountCents: number | undefined;
+  if (input.couponCode && typeof input.discountCents === 'number' && input.discountCents > 0) {
+    const cleanCoupon = normalizePromoterCode(input.couponCode);
+    if (cleanCoupon.length >= 2) {
+      ticketDoc.couponCode = cleanCoupon;
+      ticketDoc.discountCents = Math.round(input.discountCents);
+      savedCouponCode = cleanCoupon;
+      savedDiscountCents = Math.round(input.discountCents);
+    }
+  }
+
   batch.set(ticketRef, ticketDoc);
 
   batch.set(contactRef, {
@@ -364,6 +378,8 @@ export async function saveTicketOrder(input: {
     promoterId: savedPromoterId,
     promoterName: savedPromoterName,
     promoterCode: savedPromoterCode,
+    couponCode: savedCouponCode,
+    discountCents: savedDiscountCents,
   };
 }
 
@@ -402,6 +418,9 @@ export async function fetchTicketPassByCode(
       promoterId: d.promoterId ? String(d.promoterId) : undefined,
       promoterName: d.promoterName ? String(d.promoterName) : undefined,
       promoterCode: d.promoterCode ? String(d.promoterCode) : undefined,
+      couponCode: d.couponCode ? String(d.couponCode) : undefined,
+      discountCents:
+        typeof d.discountCents === 'number' ? Number(d.discountCents) : undefined,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -441,6 +460,9 @@ export function subscribeAdminData(callbacks: {
         promoterId: d.promoterId ? String(d.promoterId) : undefined,
         promoterName: d.promoterName ? String(d.promoterName) : undefined,
         promoterCode: d.promoterCode ? String(d.promoterCode) : undefined,
+        couponCode: d.couponCode ? String(d.couponCode) : undefined,
+        discountCents:
+          typeof d.discountCents === 'number' ? Number(d.discountCents) : undefined,
       };
     });
     callbacks.onTickets(merged);

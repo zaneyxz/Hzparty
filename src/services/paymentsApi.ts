@@ -28,6 +28,7 @@ export async function createMercadoPagoPix(input: {
   whatsapp: string;
   ticketCode: string;
   items: { id: string; quantity: number }[];
+  couponCode?: string;
 }): Promise<PixPaymentCreationResult> {
   const res = await fetch('/api/payments/pix', {
     method: 'POST',

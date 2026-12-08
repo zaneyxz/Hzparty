@@ -1,4 +1,8 @@
 import type { TicketBatch, TicketReservation } from '../types/hz';
+import {
+  calculateCouponDiscountCents,
+  validateDiscountCoupon,
+} from './coupons.ts';
 
 export interface OrderLineSummary {
   batchId: string;
@@ -11,6 +15,9 @@ export interface OrderLineSummary {
 export interface OrderSummary {
   lines: OrderLineSummary[];
   totalQuantity: number;
+  originalSubtotalCents: number;
+  discountCents: number;
+  couponCode?: string;
   subtotalCents: number;
   serviceFeeCents: number;
   totalCents: number;
@@ -41,11 +48,12 @@ export function isValidWhatsApp(raw: string): boolean {
 
 export function calculateOrderSummary(
   batches: TicketBatch[],
-  quantities: Record<string, number>
+  quantities: Record<string, number>,
+  options?: { couponCode?: string; nowMs?: number }
 ): OrderSummary {
   const lines: OrderLineSummary[] = [];
   let totalQuantity = 0;
-  let subtotalCents = 0;
+  let originalSubtotalCents = 0;
 
   for (const batch of batches) {
     if (batch.status === 'em-breve') continue;
@@ -65,8 +73,28 @@ export function calculateOrderSummary(
       lineTotalCents,
     });
     totalQuantity += qty;
-    subtotalCents += lineTotalCents;
+    originalSubtotalCents += lineTotalCents;
   }
+
+  let discountCents = 0;
+  let appliedCouponCode: string | undefined;
+
+  if (options?.couponCode && originalSubtotalCents > 0) {
+    const check = validateDiscountCoupon(options.couponCode, options.nowMs);
+    if (check.valid && check.coupon) {
+      discountCents = calculateCouponDiscountCents(
+        check.coupon,
+        lines.map((l) => ({
+          id: l.batchId,
+          quantity: l.quantity,
+          unitPriceCents: l.unitPriceCents,
+        }))
+      );
+      appliedCouponCode = check.coupon.code;
+    }
+  }
+
+  const subtotalCents = Math.max(0, originalSubtotalCents - discountCents);
 
   // Visual platform convenience fee preview (10% rounded to nearest cent)
   const serviceFeeCents = Math.round(subtotalCents * 0.1);
@@ -75,6 +103,9 @@ export function calculateOrderSummary(
   return {
     lines,
     totalQuantity,
+    originalSubtotalCents,
+    discountCents,
+    couponCode: appliedCouponCode,
     subtotalCents,
     serviceFeeCents,
     totalCents,

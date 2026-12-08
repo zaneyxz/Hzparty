@@ -67,3 +67,54 @@ test('rejects removed R$ 1,00 test ticket ID', () => {
   ]);
   assert.equal(res.valid, false);
 });
+
+test('applies FIMDEANO promo pricing (Mulher R$ 10,00 and Homem R$ 15,00) during 24h window and rejects when expired', () => {
+  const activeMs = Date.parse('2026-12-08T21:00:00.000Z');
+  const mulherRes = computeAuthoritativeOrder(
+    [{ id: 'ingresso-mulher', quantity: 1 }],
+    'fimdeano',
+    activeMs
+  );
+  assert.equal(mulherRes.valid, true);
+  assert.equal(mulherRes.originalSubtotalCents, 1500);
+  assert.equal(mulherRes.discountCents, 500);
+  assert.equal(mulherRes.subtotalCents, 1000);
+  assert.equal(mulherRes.serviceFeeCents, 100);
+  assert.equal(mulherRes.totalCents, 1100);
+  assert.equal(mulherRes.couponCode, 'FIMDEANO');
+
+  const homemRes = computeAuthoritativeOrder(
+    [{ id: 'ingresso-homem', quantity: 1 }],
+    'FIMDEANO',
+    activeMs
+  );
+  assert.equal(homemRes.valid, true);
+  assert.equal(homemRes.originalSubtotalCents, 2000);
+  assert.equal(homemRes.discountCents, 500);
+  assert.equal(homemRes.subtotalCents, 1500);
+  assert.equal(homemRes.serviceFeeCents, 150);
+  assert.equal(homemRes.totalCents, 1650);
+
+  const bothRes = computeAuthoritativeOrder(
+    [
+      { id: 'ingresso-mulher', quantity: 1 },
+      { id: 'ingresso-homem', quantity: 1 },
+    ],
+    'FIMDEANO',
+    activeMs
+  );
+  assert.equal(bothRes.valid, true);
+  assert.equal(bothRes.originalSubtotalCents, 3500);
+  assert.equal(bothRes.discountCents, 1000);
+  assert.equal(bothRes.subtotalCents, 2500);
+  assert.equal(bothRes.serviceFeeCents, 250);
+  assert.equal(bothRes.totalCents, 2750);
+
+  const expiredMs = Date.parse('2026-12-09T21:00:00.000Z');
+  const expiredRes = computeAuthoritativeOrder(
+    [{ id: 'ingresso-homem', quantity: 1 }],
+    'FIMDEANO',
+    expiredMs
+  );
+  assert.equal(expiredRes.valid, false);
+});
