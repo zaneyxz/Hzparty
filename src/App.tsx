@@ -4,11 +4,14 @@ import { INITIAL_EVENTS, INITIAL_TICKET_BATCHES } from './data/events';
 import { auth } from './lib/firebase';
 import {
   adminCreatePromoter,
+  adminDeleteCoupon,
   adminDeletePromoter,
   adminRemoveGuest,
+  adminSaveCoupon,
   adminSaveEvent,
   adminScanAndValidateTicket,
   adminSyncPendingMercadoPagoPayments,
+  adminToggleCouponActive,
   adminToggleGuestStatus,
   adminTogglePromoterActive,
   adminUpdateEventStatus,
@@ -20,6 +23,7 @@ import {
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeAdminData,
+  subscribePublicCoupons,
   subscribePublicEvents,
   subscribePublicGuestList,
   subscribePublicPromoters,
@@ -34,6 +38,10 @@ import type {
   TicketReservation,
   TicketStatus,
 } from './types/hz';
+import {
+  mergeCouponsWithDefaults,
+  type DiscountCoupon,
+} from './utils/coupons';
 import { sortGuestListAlphabetically } from './utils/guestList';
 import { Header } from './components/Header';
 import { CountdownBanner } from './components/CountdownBanner';
@@ -76,6 +84,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState<PageRoute>('home');
   const [events, setEvents] = useState<EventEdition[]>(INITIAL_EVENTS);
   const [promoters, setPromoters] = useState<Promoter[]>([]);
+  const [storedCoupons, setStoredCoupons] = useState<DiscountCoupon[]>([]);
   const [publicGuestList, setPublicGuestList] = useState<PublicGuestListEntry[]>([]);
   const [sessionPreList, setSessionPreList] = useState<PreListEntry[]>([]);
   const [sessionReservations, setSessionReservations] = useState<TicketReservation[]>([]);
@@ -173,12 +182,14 @@ export default function App() {
     const unsubEvents = subscribePublicEvents(setEvents);
     const unsubPublicGuestList = subscribePublicGuestList(setPublicGuestList);
     const unsubPromoters = subscribePublicPromoters(setPromoters);
+    const unsubCoupons = subscribePublicCoupons(setStoredCoupons);
 
     return () => {
       unsubAuth();
       unsubEvents();
       unsubPublicGuestList();
       unsubPromoters();
+      unsubCoupons();
     };
   }, []);
 
@@ -228,6 +239,11 @@ export default function App() {
   }, [isAuthorizedAdmin, adminTickets, sessionReservations]);
 
   const effectivePreList = isAuthorizedAdmin ? adminGuestList : sessionPreList;
+
+  const { activeList: effectiveCoupons, deletedCodes: deletedCouponCodes } = useMemo(
+    () => mergeCouponsWithDefaults(storedCoupons),
+    [storedCoupons]
+  );
 
   const handleNavigate = (page: PageRoute) => {
     setCurrentPage(page);
@@ -365,6 +381,7 @@ export default function App() {
             event={activeEvent}
             batches={INITIAL_TICKET_BATCHES}
             promoters={promoters}
+            coupons={effectiveCoupons}
             onCreateReservation={handleCreateReservation}
             onUpdateReservationStatus={handleUpdateReservationStatus}
             onNavigate={handleNavigate}
@@ -391,6 +408,8 @@ export default function App() {
             preListEntries={effectivePreList}
             reservations={mergedReservations}
             promoters={promoters}
+            coupons={effectiveCoupons}
+            deletedCouponCodes={deletedCouponCodes}
             onSignInGoogle={async () => {
               await signInAdminWithGoogle();
             }}
@@ -405,6 +424,9 @@ export default function App() {
             onUpdatePromoter={adminUpdatePromoter}
             onTogglePromoterActive={adminTogglePromoterActive}
             onDeletePromoter={adminDeletePromoter}
+            onSaveCoupon={adminSaveCoupon}
+            onToggleCouponActive={adminToggleCouponActive}
+            onDeleteCoupon={adminDeleteCoupon}
             onSyncPendingPayments={() =>
               adminSyncPendingMercadoPagoPayments(mergedReservations)
             }

@@ -2,6 +2,7 @@ import type { TicketBatch, TicketReservation } from '../types/hz';
 import {
   calculateCouponDiscountCents,
   validateDiscountCoupon,
+  type DiscountCoupon,
 } from './coupons.ts';
 
 export interface OrderLineSummary {
@@ -49,7 +50,7 @@ export function isValidWhatsApp(raw: string): boolean {
 export function calculateOrderSummary(
   batches: TicketBatch[],
   quantities: Record<string, number>,
-  options?: { couponCode?: string; nowMs?: number }
+  options?: { couponCode?: string; nowMs?: number; coupons?: DiscountCoupon[] }
 ): OrderSummary {
   const lines: OrderLineSummary[] = [];
   let totalQuantity = 0;
@@ -80,7 +81,11 @@ export function calculateOrderSummary(
   let appliedCouponCode: string | undefined;
 
   if (options?.couponCode && originalSubtotalCents > 0) {
-    const check = validateDiscountCoupon(options.couponCode, options.nowMs);
+    const check = validateDiscountCoupon(
+      options.couponCode,
+      options.nowMs,
+      options.coupons
+    );
     if (check.valid && check.coupon) {
       discountCents = calculateCouponDiscountCents(
         check.coupon,

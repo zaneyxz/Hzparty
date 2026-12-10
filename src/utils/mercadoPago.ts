@@ -1,6 +1,8 @@
 import {
+  ACTIVE_DISCOUNT_COUPONS,
   calculateCouponDiscountCents,
   validateDiscountCoupon,
+  type DiscountCoupon,
 } from './coupons.ts';
 
 export interface RequestedTicketItem {
@@ -49,7 +51,8 @@ const AUTHORITATIVE_CATALOG: Record<
 export function computeAuthoritativeOrder(
   items: RequestedTicketItem[],
   couponCode?: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  couponsOverride: DiscountCoupon[] = ACTIVE_DISCOUNT_COUPONS
 ): AuthoritativeOrderResult {
   const emptyFail = (error: string): AuthoritativeOrderResult => ({
     valid: false,
@@ -106,7 +109,7 @@ export function computeAuthoritativeOrder(
   let appliedCouponCode: string | undefined;
 
   if (typeof couponCode === 'string' && couponCode.trim().length > 0) {
-    const check = validateDiscountCoupon(couponCode, nowMs);
+    const check = validateDiscountCoupon(couponCode, nowMs, couponsOverride);
     if (!check.valid || !check.coupon) {
       return emptyFail(check.message || 'Cupom inválido ou expirado.');
     }

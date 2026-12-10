@@ -65,6 +65,33 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCoupon(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'discountMode', 'mulherPriceCents', 'homemPriceCents',
+          'percentOff', 'validFromIso', 'validUntilIso', 'description',
+          'active', 'deleted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'code', 'discountMode', 'mulherPriceCents', 'homemPriceCents',
+          'percentOff', 'validFromIso', 'validUntilIso', 'description',
+          'active', 'deleted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPromoterCode(data.id) &&
+        isValidPromoterCode(data.code) &&
+        data.id == data.code &&
+        data.discountMode in ['fixed_price', 'percent'] &&
+        data.mulherPriceCents is int && data.mulherPriceCents >= 0 && data.mulherPriceCents <= 1500 &&
+        data.homemPriceCents is int && data.homemPriceCents >= 0 && data.homemPriceCents <= 2000 &&
+        data.percentOff is int && data.percentOff >= 0 && data.percentOff <= 95 &&
+        data.validFromIso is string && data.validFromIso.size() >= 10 && data.validFromIso.size() <= 40 &&
+        data.validUntilIso is string && data.validUntilIso.size() >= 10 && data.validUntilIso.size() <= 40 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 160 &&
+        data.active is bool &&
+        data.deleted is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidEventEdition(data) {
       return data.keys().hasAll([
           'id', 'title', 'subtitle', 'dateLabel', 'timeRange',
@@ -234,7 +261,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidTicketCode(ticketId) &&
         isValidTicketPass(incoming()) &&
-        incoming().totalCents >= 1100 &&
+        incoming().totalCents >= 100 &&
         incoming().ticketCode == ticketId &&
         incoming().status == 'aguardando-pagamento' &&
         incoming().createdAt == request.time &&
@@ -286,6 +313,31 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'active', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(promoterId);
+    }
+
+    // 7. Discount Coupons Registry (Zero PII — public read for checkout & Pix API; Admin-managed CRUD)
+    match /coupons/{couponId} {
+      allow get: if isValidPromoterCode(couponId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidPromoterCode(couponId) &&
+        isValidCoupon(incoming()) &&
+        incoming().id == couponId &&
+        incoming().code == couponId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidPromoterCode(couponId) &&
+        isValidCoupon(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'discountMode', 'mulherPriceCents', 'homemPriceCents', 'percentOff',
+          'validFromIso', 'validUntilIso', 'description', 'active', 'deleted', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidPromoterCode(couponId);
     }
   }
 }

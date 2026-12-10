@@ -44,6 +44,12 @@ import {
   mapMercadoPagoRawStatusToTicketStatus,
   normalizePromoterCode,
 } from '../utils/promoters';
+import {
+  ACTIVE_DISCOUNT_COUPONS,
+  normalizeCouponCode,
+  type CouponDiscountMode,
+  type DiscountCoupon,
+} from '../utils/coupons';
 import { checkMercadoPagoPaymentStatus } from './paymentsApi';
 
 function formatTimestamp(ts: unknown): string {
@@ -207,6 +213,50 @@ export function subscribePublicPromoters(
     },
     (error) => {
       console.error('Public promoters subscription warning:', error.message);
+    }
+  );
+}
+
+export function subscribePublicCoupons(
+  onData: (coupons: DiscountCoupon[]) => void
+): Unsubscribe {
+  const couponsRef = collection(db, 'coupons');
+  return onSnapshot(
+    couponsRef,
+    (snapshot) => {
+      const list: DiscountCoupon[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        const code = normalizeCouponCode(String(d.code ?? docSnap.id));
+        const discountMode: CouponDiscountMode =
+          d.discountMode === 'percent' ? 'percent' : 'fixed_price';
+        const mulherPriceCents = Number(d.mulherPriceCents ?? 1500);
+        const homemPriceCents = Number(d.homemPriceCents ?? 2000);
+        const percentOff = Number(d.percentOff ?? 0);
+        return {
+          id: String(d.id ?? docSnap.id),
+          code,
+          discountMode,
+          promoPriceCentsByBatch: {
+            'ingresso-mulher': Number.isFinite(mulherPriceCents)
+              ? Math.round(mulherPriceCents)
+              : 1500,
+            'ingresso-homem': Number.isFinite(homemPriceCents)
+              ? Math.round(homemPriceCents)
+              : 2000,
+          },
+          percentOff: Number.isFinite(percentOff) ? Math.round(percentOff) : 0,
+          validFromIso: String(d.validFromIso ?? ''),
+          validUntilIso: String(d.validUntilIso ?? ''),
+          description: String(d.description ?? ''),
+          active: d.active !== false,
+          deleted: Boolean(d.deleted),
+          isCustom: true,
+        };
+      });
+      onData(list);
+    },
+    (error) => {
+      console.error('Public coupons subscription warning:', error.message);
     }
   );
 }
@@ -996,6 +1046,145 @@ export async function adminDeletePromoter(promoterId: string) {
   const path = `promoters/${promoterId}`;
   try {
     await deleteDoc(doc(db, 'promoters', promoterId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function adminSaveCoupon(input: {
+  code: string;
+  discountMode: CouponDiscountMode;
+  mulherPriceCents: number;
+  homemPriceCents: number;
+  percentOff: number;
+  validFromIso: string;
+  validUntilIso: string;
+  description: string;
+  active: boolean;
+}) {
+  const cleanCode = normalizeCouponCode(input.code);
+  const couponRef = doc(db, 'coupons', cleanCode);
+  const path = `coupons/${cleanCode}`;
+  const nowServer = serverTimestamp();
+
+  const mutableFields = {
+    discountMode: input.discountMode,
+    mulherPriceCents: Math.round(input.mulherPriceCents),
+    homemPriceCents: Math.round(input.homemPriceCents),
+    percentOff: Math.round(input.percentOff),
+    validFromIso: input.validFromIso.slice(0, 40),
+    validUntilIso: input.validUntilIso.slice(0, 40),
+    description: input.description.trim().slice(0, 160),
+    active: Boolean(input.active),
+    deleted: false,
+    updatedAt: nowServer,
+  };
+
+  try {
+    const existingSnap = await getDoc(couponRef);
+    if (existingSnap.exists()) {
+      await updateDoc(couponRef, mutableFields);
+    } else {
+      await setDoc(couponRef, {
+        id: cleanCode,
+        code: cleanCode,
+        ...mutableFields,
+        createdAt: nowServer,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function adminToggleCouponActive(
+  code: string,
+  currentActive: boolean,
+  fallbackCoupon?: DiscountCoupon
+) {
+  const cleanCode = normalizeCouponCode(code);
+  const couponRef = doc(db, 'coupons', cleanCode);
+  const path = `coupons/${cleanCode}`;
+  try {
+    const existingSnap = await getDoc(couponRef);
+    if (existingSnap.exists()) {
+      await updateDoc(couponRef, {
+        active: !currentActive,
+        deleted: false,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (fallbackCoupon) {
+      const nowServer = serverTimestamp();
+      await setDoc(couponRef, {
+        id: cleanCode,
+        code: cleanCode,
+        discountMode: fallbackCoupon.discountMode ?? 'fixed_price',
+        mulherPriceCents: Math.round(
+          fallbackCoupon.promoPriceCentsByBatch['ingresso-mulher'] ?? 1500
+        ),
+        homemPriceCents: Math.round(
+          fallbackCoupon.promoPriceCentsByBatch['ingresso-homem'] ?? 2000
+        ),
+        percentOff: Math.round(fallbackCoupon.percentOff ?? 0),
+        validFromIso: fallbackCoupon.validFromIso.slice(0, 40),
+        validUntilIso: fallbackCoupon.validUntilIso.slice(0, 40),
+        description: fallbackCoupon.description.slice(0, 160),
+        active: !currentActive,
+        deleted: false,
+        createdAt: nowServer,
+        updatedAt: nowServer,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteCoupon(code: string) {
+  const cleanCode = normalizeCouponCode(code);
+  const path = `coupons/${cleanCode}`;
+  const isBuiltIn = ACTIVE_DISCOUNT_COUPONS.some(
+    (c) => normalizeCouponCode(c.code) === cleanCode
+  );
+  const builtIn = ACTIVE_DISCOUNT_COUPONS.find(
+    (c) => normalizeCouponCode(c.code) === cleanCode
+  );
+  const couponRef = doc(db, 'coupons', cleanCode);
+
+  try {
+    if (isBuiltIn && builtIn) {
+      const existingSnap = await getDoc(couponRef);
+      if (existingSnap.exists()) {
+        await updateDoc(couponRef, {
+          active: false,
+          deleted: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const nowServer = serverTimestamp();
+        await setDoc(couponRef, {
+          id: cleanCode,
+          code: cleanCode,
+          discountMode: builtIn.discountMode ?? 'fixed_price',
+          mulherPriceCents: Math.round(
+            builtIn.promoPriceCentsByBatch['ingresso-mulher'] ?? 1000
+          ),
+          homemPriceCents: Math.round(
+            builtIn.promoPriceCentsByBatch['ingresso-homem'] ?? 1500
+          ),
+          percentOff: Math.round(builtIn.percentOff ?? 0),
+          validFromIso: builtIn.validFromIso.slice(0, 40),
+          validUntilIso: builtIn.validUntilIso.slice(0, 40),
+          description: builtIn.description.slice(0, 160),
+          active: false,
+          deleted: true,
+          createdAt: nowServer,
+          updatedAt: nowServer,
+        });
+      }
+    } else {
+      await deleteDoc(couponRef);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

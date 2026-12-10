@@ -8,7 +8,7 @@
    - `/ticket_contacts/{ticketId}` stores buyer full names and WhatsApp numbers. Public `get` and `list` are forbidden; only verified admins may read or delete.
    - `/tickets/{ticketId}` stores non-PII digital pass details keyed by `ticketCode` (`HZ-XXXXXX`). Public `list` is forbidden to prevent enumeration/scraping; public `get` is restricted to single-document lookup by valid `ticketCode`.
 4. **State Integrity**:
-   - Client-created tickets MUST start with `status == 'aguardando-pagamento'`, `quantity >= 1 && quantity <= 12`, `totalCents >= 1500`, and `createdAt == request.time`.
+   - Client-created tickets MUST start with `status == 'aguardando-pagamento'`, `quantity >= 1 && quantity <= 12`, `totalCents >= 100`, and `createdAt == request.time`.
    - Client-created guest list entries MUST start with `status == 'aguardando'` and `createdAt == request.time`.
    - Only verified admins (or authenticated terminal check-in) can transition tickets to `'pago'` or `'validado'`, and `createdAt` / `ticketCode` are immutable after creation.
 5. **String & Path Poisoning Protection**: All document IDs must match `^[a-zA-Z0-9_\\-]+$` (`<= 128` chars), and every string field has strict `.size()` bounds.

@@ -1,3 +1,11 @@
+import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import {
+  ACTIVE_DISCOUNT_COUPONS,
+  mergeCouponsWithDefaults,
+  normalizeCouponCode,
+  type CouponDiscountMode,
+  type DiscountCoupon,
+} from './coupons.ts';
 import {
   buildMercadoPagoPixPayload,
   computeAuthoritativeOrder,
@@ -35,6 +43,101 @@ function getTrustedNotificationUrl(env: ApiEnv): string | undefined {
     return undefined;
   }
   return `${rawBase}/api/webhooks/mercadopago`;
+}
+
+interface FirestoreFieldValue {
+  stringValue?: string;
+  integerValue?: string | number;
+  doubleValue?: number;
+  booleanValue?: boolean;
+}
+
+export function parseFirestoreRestCoupon(
+  docJson: unknown
+): DiscountCoupon | null {
+  if (!docJson || typeof docJson !== 'object') return null;
+  const fields = (docJson as { fields?: Record<string, FirestoreFieldValue> })
+    .fields;
+  if (!fields || typeof fields !== 'object') return null;
+
+  const str = (key: string) =>
+    typeof fields[key]?.stringValue === 'string' ? fields[key].stringValue : '';
+  const int = (key: string) => {
+    const raw = fields[key]?.integerValue ?? fields[key]?.doubleValue;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.round(n) : 0;
+  };
+  const bool = (key: string, fallback: boolean) =>
+    typeof fields[key]?.booleanValue === 'boolean'
+      ? Boolean(fields[key].booleanValue)
+      : fallback;
+
+  const code = normalizeCouponCode(str('code') || str('id'));
+  if (!code) return null;
+
+  const discountMode: CouponDiscountMode =
+    str('discountMode') === 'percent' ? 'percent' : 'fixed_price';
+  const mulherPriceCents = int('mulherPriceCents');
+  const homemPriceCents = int('homemPriceCents');
+  const percentOff = int('percentOff');
+  const validFromIso = str('validFromIso');
+  const validUntilIso = str('validUntilIso');
+  const description = str('description');
+  const active = bool('active', true);
+  const deleted = bool('deleted', false);
+
+  if (!validFromIso || !validUntilIso) return null;
+
+  return {
+    id: code,
+    code,
+    discountMode,
+    promoPriceCentsByBatch: {
+      'ingresso-mulher': mulherPriceCents,
+      'ingresso-homem': homemPriceCents,
+    },
+    percentOff,
+    validFromIso,
+    validUntilIso,
+    description,
+    active,
+    deleted,
+    isCustom: true,
+  };
+}
+
+async function resolveCouponsForRequest(
+  rawCouponCode: string | undefined,
+  fetchImpl: typeof fetch
+): Promise<DiscountCoupon[]> {
+  const cleanCode = rawCouponCode ? normalizeCouponCode(rawCouponCode) : '';
+  if (!cleanCode) return ACTIVE_DISCOUNT_COUPONS;
+
+  const projectId = firebaseConfig.projectId;
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const apiKey = firebaseConfig.apiKey;
+  if (!projectId) return ACTIVE_DISCOUNT_COUPONS;
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents/coupons/${encodeURIComponent(
+    cleanCode
+  )}${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`;
+
+  try {
+    const resp = await fetchImpl(url, { method: 'GET' });
+    if (!resp.ok) {
+      return ACTIVE_DISCOUNT_COUPONS;
+    }
+    const json = (await resp.json().catch(() => null)) as unknown;
+    const parsed = parseFirestoreRestCoupon(json);
+    if (!parsed) {
+      return ACTIVE_DISCOUNT_COUPONS;
+    }
+    return mergeCouponsWithDefaults([parsed], ACTIVE_DISCOUNT_COUPONS).activeList;
+  } catch {
+    return ACTIVE_DISCOUNT_COUPONS;
+  }
 }
 
 async function fetchMercadoPagoPayment(
@@ -134,7 +237,10 @@ export async function handleCreatePixPayment(
     : [];
   const couponCode =
     typeof payload.couponCode === 'string' ? payload.couponCode.trim() : undefined;
-  const order = computeAuthoritativeOrder(items, couponCode, nowMs);
+  const couponsList = couponCode
+    ? await resolveCouponsForRequest(couponCode, fetchImpl)
+    : ACTIVE_DISCOUNT_COUPONS;
+  const order = computeAuthoritativeOrder(items, couponCode, nowMs, couponsList);
   if (!order.valid) {
     return {
       status: 400,

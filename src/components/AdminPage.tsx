@@ -29,6 +29,7 @@ import { checkMercadoPagoPaymentStatus } from '../services/paymentsApi';
 import { formatBRL } from '../utils/ticketing';
 import { mapMercadoPagoRawStatusToTicketStatus } from '../utils/promoters';
 import type { TicketScanResult } from '../utils/qrScanner';
+import type { CouponDiscountMode, DiscountCoupon } from '../utils/coupons';
 import { CouponsPanel } from './CouponsPanel';
 import { PromotersPanel } from './PromotersPanel';
 import { TicketScannerPanel } from './TicketScannerPanel';
@@ -49,6 +50,8 @@ interface AdminPageProps {
   preListEntries: PreListEntry[];
   reservations: TicketReservation[];
   promoters: Promoter[];
+  coupons: DiscountCoupon[];
+  deletedCouponCodes: Set<string>;
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onAddEvent: (event: EventEdition) => Promise<void>;
@@ -75,6 +78,23 @@ interface AdminPageProps {
   ) => Promise<void>;
   onTogglePromoterActive: (promoterId: string, currentActive: boolean) => Promise<void>;
   onDeletePromoter: (promoterId: string) => Promise<void>;
+  onSaveCoupon: (input: {
+    code: string;
+    discountMode: CouponDiscountMode;
+    mulherPriceCents: number;
+    homemPriceCents: number;
+    percentOff: number;
+    validFromIso: string;
+    validUntilIso: string;
+    description: string;
+    active: boolean;
+  }) => Promise<void>;
+  onToggleCouponActive: (
+    code: string,
+    currentActive: boolean,
+    fallbackCoupon?: DiscountCoupon
+  ) => Promise<void>;
+  onDeleteCoupon: (code: string) => Promise<void>;
   onSyncPendingPayments: () => Promise<{
     checked: number;
     approved: number;
@@ -100,6 +120,8 @@ export function AdminPage({
   preListEntries,
   reservations,
   promoters,
+  coupons,
+  deletedCouponCodes,
   onSignInGoogle,
   onSignOut,
   onAddEvent,
@@ -112,6 +134,9 @@ export function AdminPage({
   onUpdatePromoter,
   onTogglePromoterActive,
   onDeletePromoter,
+  onSaveCoupon,
+  onToggleCouponActive,
+  onDeleteCoupon,
   onSyncPendingPayments,
 }: AdminPageProps) {
   const [authBusy, setAuthBusy] = useState(false);
@@ -1052,7 +1077,12 @@ export function AdminPage({
       {/* Controle de Cupons de Desconto */}
       {activeTab === 'cupons' && (
         <CouponsPanel
+          coupons={coupons}
+          deletedCouponCodes={deletedCouponCodes}
           reservations={reservations}
+          onSaveCoupon={onSaveCoupon}
+          onToggleCouponActive={onToggleCouponActive}
+          onDeleteCoupon={onDeleteCoupon}
           onSyncPendingPayments={onSyncPendingPayments}
         />
       )}

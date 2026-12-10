@@ -22,9 +22,11 @@ import type {
   TicketReservation,
 } from '../types/hz';
 import {
+  formatCouponBenefitLabel,
   getCouponUnitPriceCents,
   normalizeCouponCode,
   validateDiscountCoupon,
+  type DiscountCoupon,
 } from '../utils/coupons';
 import {
   calculateOrderSummary,
@@ -45,6 +47,7 @@ interface TicketsPageProps {
   event: EventEdition;
   batches: TicketBatch[];
   promoters: Promoter[];
+  coupons: DiscountCoupon[];
   onCreateReservation: (reservation: TicketReservation) => void;
   onUpdateReservationStatus: (ticketCode: string, status: TicketReservation['status']) => void;
   onNavigate: (page: PageRoute) => void;
@@ -54,6 +57,7 @@ export function TicketsPage({
   event,
   batches,
   promoters,
+  coupons,
   onCreateReservation,
   onUpdateReservationStatus,
   onNavigate,
@@ -150,9 +154,9 @@ export function TicketsPage({
   const appliedCouponCheck = useMemo(
     () =>
       appliedCouponCode
-        ? validateDiscountCoupon(appliedCouponCode, nowMs)
+        ? validateDiscountCoupon(appliedCouponCode, nowMs, coupons)
         : null,
-    [appliedCouponCode, nowMs]
+    [appliedCouponCode, nowMs, coupons]
   );
 
   const summary = useMemo(
@@ -160,13 +164,14 @@ export function TicketsPage({
       calculateOrderSummary(batches, quantities, {
         couponCode: appliedCouponCode ?? undefined,
         nowMs,
+        coupons,
       }),
-    [batches, quantities, appliedCouponCode, nowMs]
+    [batches, quantities, appliedCouponCode, nowMs, coupons]
   );
 
   const handleApplyCoupon = () => {
     const normalized = normalizeCouponCode(couponInput);
-    const check = validateDiscountCoupon(normalized, Date.now());
+    const check = validateDiscountCoupon(normalized, Date.now(), coupons);
     if (!check.valid || !check.coupon) {
       setCouponError(check.message ?? 'Cupom inválido ou expirado.');
       return;
@@ -220,7 +225,8 @@ export function TicketsPage({
       }));
 
       const activeCouponForOrder =
-        appliedCouponCode && validateDiscountCoupon(appliedCouponCode, Date.now()).valid
+        appliedCouponCode &&
+        validateDiscountCoupon(appliedCouponCode, Date.now(), coupons).valid
           ? appliedCouponCode
           : undefined;
 
@@ -661,7 +667,8 @@ export function TicketsPage({
                       data-testid="coupon-applied-info"
                       className="mt-1.5 text-[11px] font-medium text-emerald-400"
                     >
-                      Cupom {appliedCouponCheck.coupon.code} aplicado · Mulher R$ 10,00 · Homem R$ 15,00.
+                      Cupom {appliedCouponCheck.coupon.code} aplicado ·{' '}
+                      {formatCouponBenefitLabel(appliedCouponCheck.coupon)}.
                     </p>
                   ) : appliedCouponCode && appliedCouponCheck && !appliedCouponCheck.valid ? (
                     <p role="alert" className="mt-1.5 text-[11px] font-medium text-[#FDA4AF]">

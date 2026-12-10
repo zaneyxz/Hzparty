@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeApiRequest } from './mercadoPagoApi';
+import {
+  handleCreatePixPayment,
+  parseFirestoreRestCoupon,
+  routeApiRequest,
+} from './mercadoPagoApi';
 
 test('GET /api/payments/config reflects MERCADO_PAGO_ACCESS_TOKEN presence', async () => {
   const resUnset = await routeApiRequest(
@@ -41,7 +45,10 @@ test('POST /api/payments/pix validates input and calls Mercado Pago with server-
   assert.equal(resNoToken.status, 503);
 
   const capturedPayloads: Record<string, unknown>[] = [];
-  const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+  const mockFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).includes('firestore.googleapis.com')) {
+      return new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 });
+    }
     capturedPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
     return new Response(
       JSON.stringify({
@@ -117,6 +124,138 @@ test('POST /api/payments/pix validates input and calls Mercado Pago with server-
     assert.equal(promoData.totalCents, 2750);
     assert.equal(capturedPayloads[1]?.transaction_amount, 27.5);
   }
+});
+
+test('POST /api/payments/pix resolves custom Firestore coupon and rejects deleted or inactive coupons', async () => {
+  const parsed = parseFirestoreRestCoupon({
+    fields: {
+      id: { stringValue: 'VIP20' },
+      code: { stringValue: 'VIP20' },
+      discountMode: { stringValue: 'percent' },
+      mulherPriceCents: { integerValue: '1200' },
+      homemPriceCents: { integerValue: '1600' },
+      percentOff: { integerValue: '20' },
+      validFromIso: { stringValue: '2026-12-10T10:00:00.000Z' },
+      validUntilIso: { stringValue: '2026-12-11T10:00:00.000Z' },
+      description: { stringValue: '20% OFF' },
+      active: { booleanValue: true },
+      deleted: { booleanValue: false },
+    },
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.code, 'VIP20');
+  assert.equal(parsed.discountMode, 'percent');
+  assert.equal(parsed.percentOff, 20);
+
+  const capturedAmounts: number[] = [];
+  const makeMockFetch = (firestoreDoc: Record<string, unknown>) =>
+    (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('firestore.googleapis.com')) {
+        return new Response(JSON.stringify(firestoreDoc), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const mpBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      capturedAmounts.push(Number(mpBody.transaction_amount ?? 0));
+      return new Response(
+        JSON.stringify({
+          id: 112233,
+          status: 'pending',
+          point_of_interaction: { transaction_data: { qr_code: 'PIX-VIP20' } },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+  const customValid = await handleCreatePixPayment(
+    {
+      holderName: 'Julia Kimura',
+      whatsapp: '(43) 99999-1234',
+      ticketCode: 'HZ-VIP20A',
+      items: [
+        { id: 'ingresso-mulher', quantity: 1 },
+        { id: 'ingresso-homem', quantity: 1 },
+      ],
+      couponCode: 'VIP20',
+    },
+    { MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123' },
+    makeMockFetch({
+      fields: {
+        code: { stringValue: 'VIP20' },
+        discountMode: { stringValue: 'percent' },
+        mulherPriceCents: { integerValue: '1200' },
+        homemPriceCents: { integerValue: '1600' },
+        percentOff: { integerValue: '20' },
+        validFromIso: { stringValue: '2026-12-10T10:00:00.000Z' },
+        validUntilIso: { stringValue: '2026-12-11T10:00:00.000Z' },
+        description: { stringValue: '20% OFF' },
+        active: { booleanValue: true },
+        deleted: { booleanValue: false },
+      },
+    }),
+    Date.parse('2026-12-10T15:00:00.000Z')
+  );
+
+  assert.equal(customValid.status, 201);
+  // Mulher 1200 + Homem 1600 = 2800 subtotal + 10% (280) = 3080 cents (R$ 30.80)
+  assert.equal(customValid.body.totalCents, 3080);
+  assert.equal(customValid.body.discountCents, 700);
+  assert.equal(capturedAmounts[0], 30.8);
+
+  const inactiveRejected = await handleCreatePixPayment(
+    {
+      holderName: 'Julia Kimura',
+      whatsapp: '(43) 99999-1234',
+      ticketCode: 'HZ-INA001',
+      items: [{ id: 'ingresso-mulher', quantity: 1 }],
+      couponCode: 'VIP20',
+    },
+    { MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123' },
+    makeMockFetch({
+      fields: {
+        code: { stringValue: 'VIP20' },
+        discountMode: { stringValue: 'percent' },
+        mulherPriceCents: { integerValue: '1200' },
+        homemPriceCents: { integerValue: '1600' },
+        percentOff: { integerValue: '20' },
+        validFromIso: { stringValue: '2026-12-10T10:00:00.000Z' },
+        validUntilIso: { stringValue: '2026-12-11T10:00:00.000Z' },
+        description: { stringValue: '20% OFF' },
+        active: { booleanValue: false },
+        deleted: { booleanValue: false },
+      },
+    }),
+    Date.parse('2026-12-10T15:00:00.000Z')
+  );
+  assert.equal(inactiveRejected.status, 400);
+
+  const deletedRejected = await handleCreatePixPayment(
+    {
+      holderName: 'Julia Kimura',
+      whatsapp: '(43) 99999-1234',
+      ticketCode: 'HZ-DEL001',
+      items: [{ id: 'ingresso-mulher', quantity: 1 }],
+      couponCode: 'JOTAXJOTA',
+    },
+    { MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123' },
+    makeMockFetch({
+      fields: {
+        code: { stringValue: 'JOTAXJOTA' },
+        discountMode: { stringValue: 'fixed_price' },
+        mulherPriceCents: { integerValue: '1000' },
+        homemPriceCents: { integerValue: '1500' },
+        percentOff: { integerValue: '0' },
+        validFromIso: { stringValue: '2026-12-08T23:44:00.000Z' },
+        validUntilIso: { stringValue: '2026-12-10T23:44:00.000Z' },
+        description: { stringValue: 'Removido' },
+        active: { booleanValue: false },
+        deleted: { booleanValue: true },
+      },
+    }),
+    Date.parse('2026-12-10T15:00:00.000Z')
+  );
+  assert.equal(deletedRejected.status, 400);
 });
 
 test('GET /api/payments/:paymentId validates ID format and normalizes approved status', async () => {
