@@ -129,7 +129,7 @@ service cloud.firestore {
           'protocol', 'fullName', 'whatsapp', 'eventTitle', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.protocol is string && data.protocol.size() == 11 && data.protocol.matches('^HZPL-[A-Z0-9]{6}$') &&
-        data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
         data.whatsapp is string && data.whatsapp.size() >= 10 && data.whatsapp.size() <= 20 &&
         data.eventTitle is string && data.eventTitle.size() >= 3 && data.eventTitle.size() <= 120 &&
         data.status in ['aguardando', 'confirmado'] &&
@@ -145,7 +145,7 @@ service cloud.firestore {
           'protocol', 'fullName', 'eventTitle', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.protocol is string && data.protocol.size() == 11 && data.protocol.matches('^HZPL-[A-Z0-9]{6}$') &&
-        data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
         data.eventTitle is string && data.eventTitle.size() >= 3 && data.eventTitle.size() <= 120 &&
         data.status in ['aguardando', 'confirmado'] &&
         data.createdAt is timestamp &&

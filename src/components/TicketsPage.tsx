@@ -719,6 +719,26 @@ export function TicketsPage({
                   </p>
                 )}
 
+                <div
+                  data-testid="pix-recipient-notice"
+                  role="note"
+                  className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-100"
+                >
+                  <ShieldAlert
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="font-semibold text-white">
+                      Aviso sobre o pagamento via Pix
+                    </p>
+                    <p className="mt-0.5 text-amber-100/90">
+                      Ao finalizar o pagamento, o nome que irá aparecer para pagar é:{' '}
+                      <strong className="font-bold text-white">Rosmali Moreira</strong>.
+                    </p>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={isGenerating}
@@ -756,6 +776,10 @@ export function TicketsPage({
                     <p className="mt-1 text-[#9CA3AF]">
                       Pague pelo aplicativo do seu banco usando o QR Code ou Copia e
                       Cola abaixo.
+                    </p>
+                    <p className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-100">
+                      Aviso: o nome que irá aparecer para pagar é{' '}
+                      <strong className="font-bold text-white">Rosmali Moreira</strong>.
                     </p>
                   </div>
                 )}

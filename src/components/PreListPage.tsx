@@ -59,8 +59,8 @@ export function PreListPage({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedName = fullName.trim();
-    if (trimmedName.length < 3) {
-      setErrorMsg('Informe seu nome completo (mínimo de 3 caracteres).');
+    if (trimmedName.length < 2) {
+      setErrorMsg('Informe seu nome (mínimo de 2 caracteres).');
       return;
     }
     if (!isValidWhatsApp(whatsapp)) {
