@@ -12,6 +12,10 @@ import {
   normalizeMercadoPagoStatus,
   type RequestedTicketItem,
 } from './mercadoPago.ts';
+import {
+  isTicketSalesClosed,
+  TICKET_SALES_CLOSED_MESSAGE,
+} from './salesWindow.ts';
 
 export interface ApiJsonResult {
   status: number;
@@ -196,6 +200,16 @@ export async function handleCreatePixPayment(
   fetchImpl: typeof fetch = fetch,
   nowMs: number = Date.now()
 ): Promise<ApiJsonResult> {
+  if (isTicketSalesClosed(nowMs)) {
+    return {
+      status: 403,
+      body: {
+        error: 'TICKET_SALES_CLOSED',
+        message: TICKET_SALES_CLOSED_MESSAGE,
+      },
+    };
+  }
+
   const accessToken = getMpAccessToken(env);
   if (!accessToken) {
     return {
@@ -442,7 +456,8 @@ function jsonResponse(result: ApiJsonResult): Response {
 export async function routeApiRequest(
   req: Request,
   env: ApiEnv,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  nowMs: number = Date.now()
 ): Promise<Response> {
   const url = new URL(req.url);
   const subpath = normalizeApiSubpath(url.pathname);
@@ -467,7 +482,7 @@ export async function routeApiRequest(
         body: { message: 'Corpo JSON inválido.' },
       });
     }
-    return jsonResponse(await handleCreatePixPayment(body, env, fetchImpl));
+    return jsonResponse(await handleCreatePixPayment(body, env, fetchImpl, nowMs));
   }
 
   if (method === 'POST' && subpath === '/webhooks/mercadopago') {

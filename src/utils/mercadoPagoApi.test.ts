@@ -28,7 +28,29 @@ test('GET /api/payments/config reflects MERCADO_PAGO_ACCESS_TOKEN presence', asy
   });
 });
 
-test('POST /api/payments/pix validates input and calls Mercado Pago with server-authoritative amount', async () => {
+const BEFORE_CUTOFF_MS = Date.parse('2026-12-12T10:00:00.000Z'); // 07:00 BRT
+
+test('POST /api/payments/pix validates input, enforces 14h cutoff, and calls Mercado Pago with server-authoritative amount', async () => {
+  const resClosed = await routeApiRequest(
+    new Request('https://hzparty.netlify.app/api/payments/pix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        holderName: 'Lucas Silva',
+        whatsapp: '(43) 99858-9976',
+        ticketCode: 'HZ-AB12CD',
+        items: [{ id: 'ingresso-mulher', quantity: 1 }],
+      }),
+    }),
+    { MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123' },
+    fetch,
+    Date.parse('2026-12-12T17:00:00.000Z') // 14:00 BRT
+  );
+  assert.equal(resClosed.status, 403);
+  const closedBody = (await resClosed.json()) as Record<string, unknown>;
+  assert.equal(closedBody.error, 'TICKET_SALES_CLOSED');
+  assert.match(String(closedBody.message || ''), /Somente Pix na portaria/i);
+
   const resNoToken = await routeApiRequest(
     new Request('https://hzparty.netlify.app/api/payments/pix', {
       method: 'POST',
@@ -40,7 +62,9 @@ test('POST /api/payments/pix validates input and calls Mercado Pago with server-
         items: [{ id: 'ingresso-mulher', quantity: 1 }],
       }),
     }),
-    {}
+    {},
+    fetch,
+    BEFORE_CUTOFF_MS
   );
   assert.equal(resNoToken.status, 503);
 
@@ -80,7 +104,8 @@ test('POST /api/payments/pix validates input and calls Mercado Pago with server-
       MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123',
       URL: 'https://hzparty.netlify.app',
     },
-    mockFetch
+    mockFetch,
+    BEFORE_CUTOFF_MS
   );
 
   assert.equal(resOk.status, 201);
@@ -113,7 +138,8 @@ test('POST /api/payments/pix validates input and calls Mercado Pago with server-
       MERCADO_PAGO_ACCESS_TOKEN: 'TEST-TOKEN-123',
       URL: 'https://hzparty.netlify.app',
     },
-    mockFetch
+    mockFetch,
+    BEFORE_CUTOFF_MS
   );
   // Note: resPromo runs against real Date.now(); if outside 24h window it would return 400.
   if (Date.now() <= Date.parse('2026-12-09T20:28:00.000Z')) {

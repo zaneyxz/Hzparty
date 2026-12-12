@@ -7,11 +7,17 @@ import {
   splitFullName,
 } from './mercadoPago';
 
+const BEFORE_SALES_CLOSE_MS = Date.parse('2026-12-12T10:00:00.000Z'); // 07:00 BRT
+
 test('computes authoritative Mulher R$ 15 + Homem R$ 20 order with 10% fee', () => {
-  const res = computeAuthoritativeOrder([
-    { id: 'ingresso-mulher', quantity: 2 },
-    { id: 'ingresso-homem', quantity: 1 },
-  ]);
+  const res = computeAuthoritativeOrder(
+    [
+      { id: 'ingresso-mulher', quantity: 2 },
+      { id: 'ingresso-homem', quantity: 1 },
+    ],
+    undefined,
+    BEFORE_SALES_CLOSE_MS
+  );
   assert.equal(res.valid, true);
   assert.equal(res.totalQuantity, 3);
   assert.equal(res.subtotalCents, 5000);
@@ -21,13 +27,13 @@ test('computes authoritative Mulher R$ 15 + Homem R$ 20 order with 10% fee', () 
 });
 
 test('rejects unknown ticket IDs or zero quantity', () => {
-  assert.equal(computeAuthoritativeOrder([]).valid, false);
+  assert.equal(computeAuthoritativeOrder([], undefined, BEFORE_SALES_CLOSE_MS).valid, false);
   assert.equal(
-    computeAuthoritativeOrder([{ id: 'vip-falso', quantity: 1 }]).valid,
+    computeAuthoritativeOrder([{ id: 'vip-falso', quantity: 1 }], undefined, BEFORE_SALES_CLOSE_MS).valid,
     false
   );
   assert.equal(
-    computeAuthoritativeOrder([{ id: 'ingresso-mulher', quantity: 0 }]).valid,
+    computeAuthoritativeOrder([{ id: 'ingresso-mulher', quantity: 0 }], undefined, BEFORE_SALES_CLOSE_MS).valid,
     false
   );
 });
@@ -62,10 +68,23 @@ test('normalizes Mercado Pago payment statuses accurately', () => {
 });
 
 test('rejects removed R$ 1,00 test ticket ID', () => {
-  const res = computeAuthoritativeOrder([
-    { id: 'ingresso-teste-1real', quantity: 1 },
-  ]);
+  const res = computeAuthoritativeOrder(
+    [{ id: 'ingresso-teste-1real', quantity: 1 }],
+    undefined,
+    BEFORE_SALES_CLOSE_MS
+  );
   assert.equal(res.valid, false);
+});
+
+test('rejects online ticket orders at or after 14:00 BRT on 12/12/2026', () => {
+  const atCutoff = computeAuthoritativeOrder(
+    [{ id: 'ingresso-mulher', quantity: 1 }],
+    undefined,
+    Date.parse('2026-12-12T17:00:00.000Z')
+  );
+  assert.equal(atCutoff.valid, false);
+  assert.match(atCutoff.error || '', /Somente Pix na portaria/i);
+  assert.match(atCutoff.error || '', /nome na lista/i);
 });
 
 test('applies FIMDEANO promo pricing (Mulher R$ 10,00 and Homem R$ 15,00) during 24h window and rejects when expired', () => {

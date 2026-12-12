@@ -4,6 +4,10 @@ import {
   validateDiscountCoupon,
   type DiscountCoupon,
 } from './coupons.ts';
+import {
+  isTicketSalesClosed,
+  TICKET_SALES_CLOSED_MESSAGE,
+} from './salesWindow.ts';
 
 export interface RequestedTicketItem {
   id: string;
@@ -66,6 +70,10 @@ export function computeAuthoritativeOrder(
     totalCents: 0,
     tierSummary: '',
   });
+
+  if (isTicketSalesClosed(nowMs)) {
+    return emptyFail(TICKET_SALES_CLOSED_MESSAGE);
+  }
 
   if (!Array.isArray(items) || items.length === 0) {
     return emptyFail('Selecione ao menos 1 ingresso válido.');

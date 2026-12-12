@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  ArrowRight,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Loader2,
+  Lock,
   Minus,
   Plus,
   QrCode,
@@ -11,6 +14,7 @@ import {
   ShieldAlert,
   Tag,
   Ticket,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -35,6 +39,11 @@ import {
   generateVisualCode,
   isValidWhatsApp,
 } from '../utils/ticketing';
+import {
+  formatSalesRemainingLabel,
+  isTicketSalesClosed,
+  TICKET_SALES_CLOSED_MESSAGE,
+} from '../utils/salesWindow';
 import {
   checkMercadoPagoPaymentStatus,
   createMercadoPagoPix,
@@ -84,7 +93,7 @@ export function TicketsPage({
   useEffect(() => {
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
-    }, 30000);
+    }, 10000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -199,6 +208,11 @@ export function TicketsPage({
 
   const handleGeneratePix = async (e: FormEvent) => {
     e.preventDefault();
+    if (isTicketSalesClosed(Date.now())) {
+      setNowMs(Date.now());
+      setFormError(TICKET_SALES_CLOSED_MESSAGE);
+      return;
+    }
     if (summary.totalQuantity === 0) {
       setFormError('Selecione ao menos 1 ingresso para gerar o Pix.');
       return;
@@ -317,6 +331,9 @@ export function TicketsPage({
   };
 
   const hasSelection = summary.totalQuantity > 0;
+  const salesClosed = isTicketSalesClosed(nowMs);
+  const salesRemainingLabel = formatSalesRemainingLabel(nowMs);
+  const showClosedState = salesClosed && pixCheckout?.reservation.status !== 'pago';
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-16">
@@ -328,12 +345,36 @@ export function TicketsPage({
           Ingressos HZ PARTY
         </h1>
         <p className="mt-3 max-w-2xl text-sm text-[#9CA3AF] sm:text-base">
-          Ingresso único à venda com valores para Mulher (R$ 15,00) e Homem (R$ 20,00).
-          Pagamento via Pix processado diretamente na sua conta do Mercado Pago.
+          {showClosedState
+            ? 'Vendas online encerradas às 14:00. Na portaria, pagamento somente via Pix — quem estiver com o nome na lista pagará mais barato.'
+            : 'Ingresso único à venda pelo site até às 14:00 (12/12) com valores para Mulher (R$ 15,00) e Homem (R$ 20,00). Pagamento via Pix processado diretamente no Mercado Pago.'}
         </p>
       </div>
 
-      {mpApiUnreachable && (
+      {!showClosedState && (
+        <div
+          data-testid="ticket-sales-deadline-banner"
+          role="status"
+          className="mt-6 flex items-start gap-3 rounded-lg border border-[#E11D38]/40 bg-[#E11D38]/10 p-4 text-xs text-[#F4F4F6] sm:text-sm"
+        >
+          <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[#E11D38]" aria-hidden="true" />
+          <div>
+            <p className="font-semibold text-white">
+              Vendas online limitadas até às 14:00 de hoje (12/12) · Restam{' '}
+              <span className="font-mono text-[#FDA4AF] tabular-nums">
+                {salesRemainingLabel}
+              </span>
+            </p>
+            <p className="mt-1 text-[#D1D5DB]">
+              Após às 14:00 da tarde, os ingressos online serão encerrados: pagamento{' '}
+              <strong className="text-white">somente Pix na portaria</strong> e{' '}
+              <strong className="text-white">quem estiver com nome na lista pagará mais barato</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {mpApiUnreachable && !showClosedState && (
         <div
           role="status"
           className="mt-6 flex items-start gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-100 sm:text-sm"
@@ -358,7 +399,7 @@ export function TicketsPage({
         </div>
       )}
 
-      {mpConfigured === false && (
+      {mpConfigured === false && !showClosedState && (
         <div
           role="status"
           className="mt-6 flex items-start gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-100 sm:text-sm"
@@ -380,6 +421,81 @@ export function TicketsPage({
         </div>
       )}
 
+      {showClosedState ? (
+        <div
+          data-testid="ticket-sales-closed-banner"
+          className="mt-10 rounded-2xl border border-[#DC143C]/45 bg-[#0B0B10] p-6 sm:p-10"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-[#E11D38]/45 bg-[#E11D38]/15 text-[#E11D38]">
+              <Lock className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-xs font-bold tracking-[0.14em] text-[#E11D38] uppercase">
+                Vendas Online Encerradas · 12/12 às 14:00
+              </p>
+              <h2 className="mt-1 font-display text-3xl font-extrabold text-white uppercase sm:text-4xl">
+                Ingressos Encerrados pelo Site
+              </h2>
+            </div>
+          </div>
+
+          <div className="mt-6 rounded-xl border border-[#DC143C]/40 bg-[#050507] p-5 sm:p-6">
+            <p className="font-display text-xl font-bold text-white uppercase sm:text-2xl">
+              Somente Pix na portaria e nome na lista será mais barato
+            </p>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#D1D5DB]">
+              O período de venda antecipada pelo site foi encerrado às 14:00 da tarde
+              de hoje (12/12). Os ingressos agora serão vendidos presencialmente{' '}
+              <strong className="text-white">somente via Pix na portaria</strong>, e{' '}
+              <strong className="text-white">
+                quem estiver com o nome na lista oficial pagará mais barato
+              </strong>
+              .
+            </p>
+          </div>
+
+          <div
+            data-testid="pix-recipient-notice"
+            role="note"
+            className="mt-5 flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-100 sm:text-sm"
+          >
+            <ShieldAlert
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="font-semibold text-white">
+                Aviso sobre o pagamento via Pix
+              </p>
+              <p className="mt-0.5 text-amber-100/90">
+                Ao realizar o pagamento, o nome que irá aparecer para pagar é:{' '}
+                <strong className="font-bold text-white">Rosmali Moreira</strong>.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => onNavigate('pre-lista')}
+              className="hz-crimson-button inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md px-6 py-3 text-xs font-bold tracking-[0.08em] text-white uppercase"
+            >
+              <Users className="h-4 w-4" aria-hidden="true" />
+              Conferir / Colocar Nome na Lista
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('meu-ingresso')}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-white/15 bg-[#121218] px-6 py-3 text-xs font-bold tracking-[0.08em] text-white uppercase transition-colors hover:border-[#E11D38]"
+            >
+              <QrCode className="h-4 w-4 text-[#E11D38]" aria-hidden="true" />
+              Já Comprei · Ver Meu Ingresso
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Single Ticket Card with Mulher R$ 15 and Homem R$ 20 */}
         <div className="lg:col-span-7">
@@ -906,6 +1022,7 @@ export function TicketsPage({
           </div>
         </aside>
       </div>
+      )}
     </section>
   );
 }
